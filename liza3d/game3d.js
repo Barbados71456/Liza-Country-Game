@@ -417,6 +417,7 @@ for(let i=0;i<16;i++){ const cl=new THREE.Group(); for(let j=0;j<4;j++){ const b
 const keys={};
 addEventListener('keydown',e=>{ keys[e.code]=true;
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+  if(mgActive){ if(e.code==='KeyE'||e.code==='Enter') mgAction(); if(e.code==='Space'||e.code==='ArrowUp') mgJump(); return; }
   if(e.code==='KeyE'||e.code==='Enter') tryInteract(); if(e.code==='Space') jump(); });
 addEventListener('keyup',e=>keys[e.code]=false);
 function keyVec(){ let x=0,z=0; if(keys['ArrowUp']||keys['KeyW'])z-=1; if(keys['ArrowDown']||keys['KeyS'])z+=1; if(keys['ArrowLeft']||keys['KeyA'])x-=1; if(keys['ArrowRight']||keys['KeyD'])x+=1; return {x,z}; }
@@ -425,8 +426,8 @@ joy.addEventListener('pointerdown',e=>{ joyId=e.pointerId; joy.setPointerCapture
 joy.addEventListener('pointermove',jm); joy.addEventListener('pointerup',je); joy.addEventListener('pointercancel',je);
 function jm(e){ if(e.pointerId!==joyId) return; const r=joy.getBoundingClientRect(); let dx=e.clientX-(r.left+r.width/2), dy=e.clientY-(r.top+r.height/2); const max=r.width/2-14, d=Math.hypot(dx,dy); if(d>max){dx=dx/d*max;dy=dy/d*max;} knob.style.transform=`translate(${dx}px,${dy}px)`; joyVec.x=dx/max; joyVec.z=dy/max; }
 function je(e){ if(e.pointerId!==joyId) return; joyId=null; knob.style.transform='translate(0,0)'; joyVec.x=0; joyVec.z=0; }
-document.getElementById('actE').addEventListener('pointerdown',e=>{e.preventDefault(); tryInteract();});
-document.getElementById('actJump').addEventListener('pointerdown',e=>{e.preventDefault(); jump();});
+document.getElementById('actE').addEventListener('pointerdown',e=>{e.preventDefault(); if(mgActive){mgAction();return;} tryInteract();});
+document.getElementById('actJump').addEventListener('pointerdown',e=>{e.preventDefault(); if(mgActive){mgJump();return;} jump();});
 // ---------- ЗВУК: реалистичный (ветер, птицы, шаги, вода) — без чиптюна ----------
 let sndOn=true, AC=null, masterG=null, windG=null, waterG=null, rainGain=null, noiseBuf=null, ambientOn=false;
 function initAudio(){ if(AC) return; try{ AC=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){ return; }
@@ -494,7 +495,7 @@ function toast(t){ const el=document.getElementById('toast'); el.textContent=t; 
 
 // ---------- мини-игра оверлей ----------
 const overlay=document.getElementById('overlay'), ovframe=document.getElementById('ovframe'); let inGame=false;
-function enterLocation(h){ if(h.idx>progress){ toast('🔒 Пройди предыдущие локации'); return; } inGame=true; overlay.style.display='block'; ovframe.src=`../liza-game/index.html?embed=1&level=${h.idx}`; }
+function enterLocation(h){ if(h.idx>progress){ toast('🔒 Пройди предыдущие локации'); return; } mgStart(h.idx); }
 function exitLocation(){ inGame=false; overlay.style.display='none'; ovframe.src='about:blank'; }
 document.getElementById('ovback').addEventListener('click',exitLocation);
 addEventListener('message',ev=>{ const d=ev.data||{}; if(d.type==='minigame-done'){ if(d.win){ completed[d.level]=true; coins+=25; if(d.level+1>progress) progress=d.level+1; persist(); updHUD();
@@ -583,11 +584,130 @@ function drawMinimap(){
   mctx.strokeStyle='rgba(255,255,255,.25)'; mctx.strokeRect(1,1,MM-2,MM-2);
 }
 
+// ==================== 3D МИНИ-ИГРЫ (в т.ч. математика) ====================
+let mgActive=false, mgIdx=0, mgWon=false, mgFail=0, mgWalk=0, mgFacing=0, mgVelY=0, mgOnGround=true;
+let mgScene=null, mgSun=null, mgLiza=null, mgDog=null, mgObjs=[], mgPads=[], mgState={};
+const MG_MAP=['collect','add','shoo','count','run','sub','throw','divide','add','change','collect','sub','shoo','count','run','divide','throw','add','change','run'];
+const MG_NAME={collect:'Собери ягоды',shoo:'Отгони птиц',run:'Убеги от волка',throw:'Закидай огурцами',add:'Реши пример',sub:'Реши пример',count:'Посчитай',divide:'Раздели поровну',change:'Найди сдачу'};
+const setMGQ=t=>{ const e=document.getElementById('mgq'); e.textContent=t; e.style.display='block'; };
+const setMGInfo=t=>{ document.getElementById('mginfo').textContent=t; };
+function ri(n){ return Math.floor(rng()*n); }
+function numSprite(txt){ const c=document.createElement('canvas'); c.width=c.height=128; const x=c.getContext('2d');
+  x.fillStyle='rgba(0,0,0,0)'; x.fillRect(0,0,128,128); x.fillStyle='#fff'; x.strokeStyle='#1c2634'; x.lineWidth=8; x.font='bold 96px Trebuchet MS'; x.textAlign='center'; x.textBaseline='middle';
+  x.strokeText(txt,64,70); x.fillText(txt,64,70); const t=new THREE.CanvasTexture(c);
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true})); s.scale.set(4.5,4.5,1); return s; }
+function initMGScene(){ if(mgScene) return;
+  mgScene=new THREE.Scene(); mgScene.background=new THREE.Color(0x8fd0ff); mgScene.fog=new THREE.Fog(0x9fd8f0,70,190);
+  mgScene.add(new THREE.HemisphereLight(0xdcf0ff,0x6a8a4a,1.1));
+  mgSun=new THREE.DirectionalLight(0xfff0d4,1.9); mgSun.position.set(30,55,20); mgSun.castShadow=true; mgSun.shadow.mapSize.set(Q.shadow,Q.shadow);
+  mgSun.shadow.camera.left=-50; mgSun.shadow.camera.right=50; mgSun.shadow.camera.top=50; mgSun.shadow.camera.bottom=-50; mgSun.shadow.camera.far=180; mgSun.shadow.radius=Q.sradius;
+  mgScene.add(mgSun); mgScene.add(mgSun.target);
+  const g=new THREE.Mesh(new THREE.CircleGeometry(50,44), new THREE.MeshStandardMaterial({color:0x74c247,map:grassTex,roughness:1})); g.rotateX(-Math.PI/2); g.receiveShadow=true; mgScene.add(g);
+  for(let a=0;a<6.283;a+=0.22){ const p=new THREE.Mesh(new THREE.BoxGeometry(0.6,3,0.6),new THREE.MeshStandardMaterial({color:0xcaa06a})); p.position.set(Math.cos(a)*48,1.5,Math.sin(a)*48); mgScene.add(p); }
+  mgLiza=makeGirl(); mgLiza.scale.setScalar(0.95); mgScene.add(mgLiza);
+  mgDog=makeSpitz(); mgDog.scale.setScalar(0.5); mgScene.add(mgDog);
+}
+function clearMG(){ for(const o of mgObjs) mgScene.remove(o); mgObjs=[]; mgPads=[]; mgState={}; }
+function makePad(x,z,value,correct){ const cols=[0x6aa0e0,0xe08a6a,0x8ac86a,0xd06ad0]; const c=cols[ri(cols.length)];
+  const g=new THREE.Group(); const b=new THREE.Mesh(new THREE.CylinderGeometry(4,4,1,20),new THREE.MeshStandardMaterial({color:c,roughness:0.7})); b.position.y=0.5; b.castShadow=b.receiveShadow=true; g.add(b);
+  const s=numSprite(''+value); s.position.set(0,4.4,0); g.add(s);
+  g.position.set(x,0,z); mgScene.add(g); mgObjs.push(g); const pad={box:b,value,correct,x,z,_c:c,cool:0}; mgPads.push(pad); return pad; }
+function showItems(type,n){ const col=type==='apple'?0xe0402a:0x7a3ad0, cols=5;
+  for(let i=0;i<n;i++){ const m=new THREE.Mesh(new THREE.IcosahedronGeometry(1.1,0),new THREE.MeshStandardMaterial({color:col,roughness:0.5}));
+    m.position.set((i%cols)*3-(Math.min(n,cols)-1)*1.5, 1.3, -7-Math.floor(i/cols)*3); m.castShadow=true; mgScene.add(m); mgObjs.push(m);
+    if(type==='apple'){ const l=new THREE.Mesh(new THREE.ConeGeometry(0.3,0.7,5),new THREE.MeshStandardMaterial({color:0x3a9a3a})); l.position.set(m.position.x,m.position.y+1.2,m.position.z); mgScene.add(l); mgObjs.push(l); } } }
+function makeAnswers(ans){ const s=new Set([ans]); let g=0; while(s.size<3&&g++<40){ const d=ans+(1+ri(4))*(rng()<0.5?-1:1); if(d>=0) s.add(d); } let k=1; while(s.size<3){ s.add(ans+k++); }
+  const a=[...s]; for(let i=a.length-1;i>0;i--){ const j=ri(i+1); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function genMath(kind,lvl){ const L=Math.min(3,(lvl/6)|0);
+  if(kind==='add'){ let a=1+ri(8+L*4), b=1+ri(8+L*4); if(a+b>20) b=Math.max(1,20-a); return {q:`${a} + ${b} = ?`, ans:a+b}; }
+  if(kind==='sub'){ let a=3+ri(9+L*5), b=1+ri(a); return {q:`${a} − ${b} = ?`, ans:a-b}; }
+  if(kind==='count'){ const n=3+ri(5+L*2); return {q:'Сколько яблок? 🍎  Иди на число', ans:n, show:{t:'apple',n}}; }
+  if(kind==='divide'){ const k=2+ri(2), per=1+ri(3+L), n=k*per; return {q:`Раздели ${n} ягод на ${k} корзины поровну. Сколько в каждой?`, ans:per, show:{t:'berry',n}}; }
+  return {q:`Пирожок стоит ${2+ri(6+L*2)} 🪙…`, ans:0}; }
+function genChange(lvl){ const L=Math.min(3,(lvl/6)|0), cost=2+ri(6+L*2), paid=cost+1+ri(6); return {q:`Пирожок стоит ${cost} 🪙. Ты дал ${paid} 🪙. Сколько сдачи?`, ans:paid-cost}; }
+function buildMath(kind,lvl){ const g=kind==='change'?genChange(lvl):genMath(kind,lvl); setMGQ(g.q); if(g.show) showItems(g.show.t,g.show.n);
+  const ans=makeAnswers(g.ans), xs=[-14,0,14]; ans.forEach((v,i)=>makePad(xs[i],-20,v,v===g.ans)); mgState={kind:'math',ans:g.ans}; setMGInfo('Иди на верный ответ'); }
+function updMath(dt){ for(const p of mgPads){ if(Math.abs(mgLiza.position.x-p.x)<3.7 && Math.abs(mgLiza.position.z-p.z)<3.7){
+  if(p.correct){ mgWin(); } else if(!p.cool){ p.cool=1; p.box.material.color.set(0xff4a4a); mgFail++; setMGInfo('Ой, не то! Попробуй ещё'); mgLiza.position.z+=7; setTimeout(()=>{ if(p.box)p.box.material.color.set(p._c); p.cool=0; },700); } break; } } }
+function buildCollect(lvl){ const n=5+Math.min(8,lvl); mgState={kind:'collect',goal:n,got:0,items:[]};
+  for(let i=0;i<n;i++){ const x=(rng()*2-1)*40,z=(rng()*2-1)*40; const m=new THREE.Mesh(new THREE.IcosahedronGeometry(1.2,0),new THREE.MeshStandardMaterial({color:0x7a3ad0,roughness:0.5})); m.position.set(x,1.3,z); m.castShadow=true; mgScene.add(m); mgObjs.push(m); mgState.items.push({m,x,z,got:false}); }
+  setMGQ('Собери все ягоды! 🫐'); setMGInfo('0/'+n); }
+function updCollect(dt){ const s=mgState; for(const it of s.items){ if(it.got) continue; it.m.rotation.y+=dt*2;
+  if(Math.hypot(mgLiza.position.x-it.x,mgLiza.position.z-it.z)<2.8){ it.got=true; it.m.visible=false; s.got++; sfxCoin(); setMGInfo(s.got+'/'+s.goal); if(s.got>=s.goal) mgWin(); } } }
+function makeBird(x,z){ const g=new THREE.Group(); const m=new THREE.MeshStandardMaterial({color:0x455}); const b=new THREE.Mesh(new THREE.SphereGeometry(0.9,12,10),m); b.scale.set(1.3,1,1); g.add(b);
+  const h=new THREE.Mesh(new THREE.SphereGeometry(0.55,10,8),m); h.position.set(0.95,0.5,0); g.add(h); const bk=new THREE.Mesh(new THREE.ConeGeometry(0.22,0.55,6),new THREE.MeshStandardMaterial({color:0xe0a030})); bk.rotation.z=-Math.PI/2; bk.position.set(1.55,0.5,0); g.add(bk);
+  const wL=new THREE.Mesh(new THREE.BoxGeometry(1,0.16,0.5),new THREE.MeshStandardMaterial({color:0x334})); wL.position.set(0,0.25,0.6); g.add(wL); const wR=wL.clone(); wR.position.z=-0.6; g.add(wR);
+  g.position.set(x,1.3,z); mgScene.add(g); return {g,wL,wR,x,z,fly:0,dir:0,shooed:false}; }
+function buildShoo(lvl){ const n=4+Math.min(6,lvl); mgState={kind:'shoo',goal:n,got:0,birds:[]}; for(let i=0;i<n;i++){ const b=makeBird((rng()*2-1)*38,(rng()*2-1)*34); mgState.birds.push(b); mgObjs.push(b.g); } setMGQ('Отгони всех птиц с грядки! 🐦'); setMGInfo('0/'+n); }
+function updShoo(dt){ const s=mgState; for(const b of s.birds){ if(b.shooed){ b.fly+=dt; b.g.position.y=1.3+b.fly*16; b.g.position.x+=Math.cos(b.dir)*22*dt; b.g.position.z+=Math.sin(b.dir)*22*dt; b.wL.rotation.x=Math.sin(clock.elapsedTime*22)*0.9; b.wR.rotation.x=-b.wL.rotation.x; continue; }
+  if(Math.hypot(mgLiza.position.x-b.x,mgLiza.position.z-b.z)<4.2){ b.shooed=true; b.dir=Math.atan2(b.z-mgLiza.position.z,b.x-mgLiza.position.x); s.got++; sfxBark(); setMGInfo(s.got+'/'+s.goal); if(s.got>=s.goal) mgWin(); } } }
+function mgWolf(){ const g=new THREE.Group(), fur=0x8a8b93, m=new THREE.MeshStandardMaterial({color:fur}), m2=new THREE.MeshStandardMaterial({color:0x6f7079});
+  const b=new THREE.Mesh(new THREE.CapsuleGeometry(1.1,2.6,4,8),m); b.rotation.z=Math.PI/2; b.position.y=2.2; g.add(b);
+  const h=new THREE.Mesh(new THREE.SphereGeometry(0.9,10,8),m); h.position.set(2.7,2.9,0); g.add(h); const sn=new THREE.Mesh(new THREE.ConeGeometry(0.45,1.3,8),m2); sn.rotation.z=-Math.PI/2; sn.position.set(3.7,2.7,0); g.add(sn);
+  for(const [dx,dz] of [[1.5,0.6],[1.5,-0.6],[-1.3,0.6],[-1.3,-0.6]]){ const l=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.28,1.6,6),m2); l.position.set(dx,1,dz); g.add(l); }
+  g.castShadow=true; mgScene.add(g); mgObjs.push(g); return g; }
+function buildRun(lvl){ mgState={kind:'run',wolfSpd:8.5+lvl*0.5,rocks:[]}; mgLiza.position.set(0,0,40);
+  const fin=new THREE.Mesh(new THREE.BoxGeometry(96,0.4,5),new THREE.MeshStandardMaterial({color:0xffd34d,emissive:0x8a6a00,emissiveIntensity:0.3})); fin.position.set(0,0.35,-42); mgScene.add(fin); mgObjs.push(fin);
+  for(let i=0;i<9+lvl;i++){ const r=new THREE.Mesh(new THREE.DodecahedronGeometry(2+rng()*1.6,0),new THREE.MeshStandardMaterial({color:0x9a9aa2})); const x=(rng()*2-1)*40, z=-32+rng()*64; r.position.set(x,1.5,z); r.castShadow=true; mgScene.add(r); mgObjs.push(r); mgState.rocks.push({x,z,rr:2.6}); }
+  mgState.wolf=mgWolf(); mgState.wolf.position.set(0,0,52); setMGQ('Добеги до жёлтого финиша, не дай волку догнать! 🐺'); }
+function updRun(dt){ const s=mgState;
+  for(const r of s.rocks){ const dx=mgLiza.position.x-r.x, dz=mgLiza.position.z-r.z, d=Math.hypot(dx,dz)||1; if(d<r.rr+1.3){ mgLiza.position.x=r.x+dx/d*(r.rr+1.3); mgLiza.position.z=r.z+dz/d*(r.rr+1.3); } }
+  const w=s.wolf, dx=mgLiza.position.x-w.position.x, dz=mgLiza.position.z-w.position.z, d=Math.hypot(dx,dz)||1;
+  w.position.x+=dx/d*s.wolfSpd*dt; w.position.z+=dz/d*s.wolfSpd*dt; w.rotation.y=Math.atan2(dx,dz);
+  if(d<3.4){ setMGInfo('Волк догнал! Сначала'); mgLiza.position.set(0,0,40); w.position.set(0,0,52); }
+  else setMGInfo('До финиша: '+Math.max(0,Math.round(mgLiza.position.z+42))+' м');
+  if(mgLiza.position.z<-40) mgWin(); }
+function buildThrow(lvl){ const n=3+Math.min(5,lvl); mgState={kind:'throw',goal:n,got:0,targets:[],cukes:[]}; mgLiza.position.set(0,0,22);
+  for(let i=0;i<n;i++){ const x=(rng()*2-1)*22, z=-10-rng()*24, b=makeBird(x,z); b.g.position.y=5+rng()*5; mgObjs.push(b.g); mgState.targets.push({g:b.g,x,z,hit:false,sway:rng()*6,wL:b.wL,wR:b.wR}); }
+  setMGQ('Закидай птиц огурцами! Кнопка ✋'); setMGInfo('0/'+n); }
+function mgThrow(){ if(mgState.kind!=='throw') return; let best=null,bd=1e9; for(const t of mgState.targets){ if(t.hit) continue; const d=Math.hypot(t.g.position.x-mgLiza.position.x,t.g.position.z-mgLiza.position.z); if(d<bd){bd=d;best=t;} }
+  if(!best) return; const c=new THREE.Mesh(new THREE.CapsuleGeometry(0.5,1.3,4,8),new THREE.MeshStandardMaterial({color:0x5fae35})); c.position.set(mgLiza.position.x,3.5,mgLiza.position.z); mgScene.add(c); mgObjs.push(c);
+  mgState.cukes.push({m:c,target:best,done:false}); sfxCoin(); }
+function updThrow(dt){ const s=mgState;
+  for(const t of s.targets){ if(!t.hit){ t.sway+=dt; t.g.position.x=t.x+Math.sin(t.sway)*4; t.wL.rotation.x=Math.sin(clock.elapsedTime*14)*0.7; t.wR.rotation.x=-t.wL.rotation.x; } }
+  for(const c of s.cukes){ if(c.done) continue; const tg=c.target; c.m.rotation.x+=0.4;
+    if(tg&&!tg.hit){ const dx=tg.g.position.x-c.m.position.x, dy=tg.g.position.y-c.m.position.y, dz=tg.g.position.z-c.m.position.z, d=Math.hypot(dx,dy,dz)||1, sp=40*dt;
+      c.m.position.x+=dx/d*sp; c.m.position.y+=dy/d*sp; c.m.position.z+=dz/d*sp;
+      if(d<2.6){ tg.hit=true; tg.g.visible=false; c.m.visible=false; c.done=true; s.got++; sfxBark(); setMGInfo(s.got+'/'+s.goal); if(s.got>=s.goal) mgWin(); } }
+    else { c.done=true; c.m.visible=false; } } }
+const MG_BUILD={ collect:buildCollect, shoo:buildShoo, run:buildRun, throw:buildThrow,
+  add:l=>buildMath('add',l), sub:l=>buildMath('sub',l), count:l=>buildMath('count',l), divide:l=>buildMath('divide',l), change:l=>buildMath('change',l) };
+const MG_UPD={ math:updMath, collect:updCollect, shoo:updShoo, run:updRun, throw:updThrow };
+function mgStart(idx){ mgIdx=idx; mgActive=true; mgWon=false; mgFail=0; mgWalk=0; mgFacing=0;
+  initMGScene(); clearMG(); mgLiza.position.set(0,0,16); mgLiza.rotation.y=0; mgDog.position.set(-3,0,20);
+  const type=MG_MAP[idx%MG_MAP.length];
+  document.getElementById('mgtitle').textContent='Мини-игра '+(idx+1)+'/20 · '+MG_NAME[type];
+  document.getElementById('mgbanner').style.display='none';
+  MG_BUILD[type](idx); showMGUI(); }
+function mgMove(dt){ const k=keyVec(); let ix=k.x||joyVec.x, iz=k.z||joyVec.z; const mag=Math.hypot(ix,iz); if(mag>1){ix/=mag;iz/=mag;}
+  const sp=items.has('Сапоги-скороходы')?24:19;
+  if(mag>0.08){ mgLiza.position.x+=ix*sp*dt; mgLiza.position.z+=iz*sp*dt; mgFacing=Math.atan2(ix,iz); mgWalk+=dt*12; } else mgWalk*=0.9;
+  const lim=46; mgLiza.position.x=Math.max(-lim,Math.min(lim,mgLiza.position.x)); mgLiza.position.z=Math.max(-lim,Math.min(lim,mgLiza.position.z));
+  if(!mgOnGround){ mgVelY-=0.03; mgLiza.position.y+=mgVelY; if(mgLiza.position.y<=0){ mgLiza.position.y=0; mgOnGround=true; mgVelY=0; } } else mgLiza.position.y=0;
+  mgLiza.rotation.y=mgFacing; const sw=Math.sin(mgWalk)*0.5; mgLiza.userData.legL.rotation.x=sw; mgLiza.userData.legR.rotation.x=-sw; mgLiza.userData.armL.rotation.x=-sw*0.7; mgLiza.userData.armR.rotation.x=sw*0.7;
+  const dx=mgLiza.position.x-mgDog.position.x, dz=(mgLiza.position.z+3)-mgDog.position.z; if(Math.hypot(dx,dz)>3){ mgDog.position.x+=dx*Math.min(1,dt*3); mgDog.position.z+=dz*Math.min(1,dt*3); mgDog.rotation.y=Math.atan2(dx,dz); }
+  mgDog.position.y=0;
+  const des=new THREE.Vector3(mgLiza.position.x,26,mgLiza.position.z+30); camera.position.lerp(des,1-Math.pow(0.0015,dt)); camera.lookAt(mgLiza.position.x,2,mgLiza.position.z-4);
+  mgSun.position.set(mgLiza.position.x+30,60,mgLiza.position.z+20); mgSun.target.position.copy(mgLiza.position); }
+function mgStep(dt){ mgMove(dt); if(!mgWon){ const u=MG_UPD[mgState.kind]; if(u) u(dt); } }
+function mgJump(){ if(mgActive&&mgOnGround){ mgVelY=0.42; mgOnGround=false; } }
+function mgAction(){ if(mgActive&&mgState.kind==='throw') mgThrow(); }
+function mgWin(){ if(mgWon) return; mgWon=true; const b=document.getElementById('mgbanner'); b.textContent=mgFail>2?'✅ Готово!':'🎉 Молодец!'; b.style.display='block'; sfxCoin(); setTimeout(()=>returnFromMG(true),1600); }
+function showMGUI(){ document.getElementById('mgui').style.display='block'; ['hud','objective','minimap','mmlabel','snd'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display='none'; }); }
+function hideMGUI(){ document.getElementById('mgui').style.display='none'; document.getElementById('mgq').style.display='none'; document.getElementById('mgbanner').style.display='none'; ['hud','objective','minimap','mmlabel','snd'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display=''; }); }
+function returnFromMG(win){ mgActive=false; hideMGUI();
+  if(win){ completed[mgIdx]=true; coins+=25; if(mgIdx+1>progress) progress=mgIdx+1; persist(); updHUD();
+    let x=''; if(progress===GARDEN_UNLOCK) x=' 🌱 Открыт огород!'; if(progress===SHOP_UNLOCK) x=' 🏪 Открыта лавка!'; if(progress===ENEMY_UNLOCK) x=' 🐺 Волки в лесу!';
+    toast('🏆 Мини-игра пройдена! +25 🪙 Новый регион.'+x); } }
+document.getElementById('mgexit').addEventListener('click',()=>returnFromMG(false));
+
 // ---------- цикл ----------
 const clock=new THREE.Clock();
 let _cw=0,_ch=0;
 function syncSize(){ const w=canvas.clientWidth||innerWidth||1280, h=canvas.clientHeight||innerHeight||720; if(w===_cw&&h===_ch) return; _cw=w;_ch=h; camera.aspect=w/h; camera.updateProjectionMatrix(); renderer.setSize(w,h,false); }
-function animate(){ requestAnimationFrame(animate); syncSize(); const dt=Math.min(clock.getDelta(),0.05); if(!inGame&&!shopOpen) step(dt); drawMinimap(); renderer.render(scene,camera); }
+function animate(){ requestAnimationFrame(animate); syncSize(); const dt=Math.min(clock.getDelta(),0.05);
+  if(mgActive){ mgStep(dt); renderer.render(mgScene,camera); }
+  else { if(!shopOpen) step(dt); drawMinimap(); renderer.render(scene,camera); } }
 
 function step(dt){
   const t=clock.elapsedTime;
@@ -723,5 +843,7 @@ window.LIZA3D={ get pos(){return liza.position.clone();}, tp:(x,z)=>{liza.positi
   set dayT(v){dayT=v;}, get dayT(){return dayT;}, freezeDay:(v)=>{_freezeDay=v;}, stat,
   _dbg:{sun,stars,moon,mirror,scene,get fireLight(){return fireLight;},get rain(){return rain;},get rainF(){return rainF;},get flashlight(){return flashlight;}}, _render:()=>renderer.render(scene,camera),
   setWeather:(w)=>{weather=w; weatherT=999;}, items, giveItem:(n)=>giveItem(n), npcs:NPCS,
+  mgStart:(i)=>mgStart(i), get mgActive(){return mgActive;}, mgState:()=>mgState, mgPads:()=>mgPads, mgLizaPos:(x,z)=>{if(mgLiza)mgLiza.position.set(x,0,z);}, mgAction:()=>mgAction(), mgMap:MG_MAP, get mgWon(){return mgWon;},
+  _mgTick:(n=1)=>{ for(let i=0;i<n;i++) if(mgActive) mgStep(0.05); },
   onPath:(x,z)=>onPath(x,z),
   state:()=>({progress,coins,seeds,crops,completed,inGame,shopOpen}), THREE };

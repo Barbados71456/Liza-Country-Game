@@ -56,6 +56,13 @@
   #loading #lfill{ height:100%; width:0%; background:linear-gradient(90deg,#ff9ac0,#ff5e9a); border-radius:8px; transition:width .18s; }
   #loading #lpct{ font-size:13px; font-weight:bold; margin-top:6px; }
   #toast{ position:absolute; top:112px; left:50%; transform:translateX(-50%); background:rgba(20,140,60,.92); padding:10px 20px; border-radius:12px; font-weight:bold; font-size:16px; display:none; max-width:80vw; text-align:center; }
+  #mgui{ position:fixed; inset:0; pointer-events:none; z-index:30; display:none; }
+  #mgbar{ position:absolute; top:10px; left:10px; right:10px; display:flex; align-items:center; gap:10px; }
+  #mgexit{ pointer-events:auto; background:rgba(10,6,20,.82); color:#fff; border:1px solid rgba(255,255,255,.25); padding:9px 15px; border-radius:10px; font-weight:bold; font-size:14px; cursor:pointer; }
+  #mgtitle{ background:rgba(224,150,60,.95); padding:8px 15px; border-radius:10px; font-weight:bold; color:#fff; font-size:14px; }
+  #mginfo{ margin-left:auto; background:rgba(10,6,20,.62); padding:8px 14px; border-radius:10px; color:#fff; font-weight:bold; font-size:16px; }
+  #mgq{ position:absolute; top:62px; left:50%; transform:translateX(-50%); background:rgba(255,255,255,.96); color:#1c2634; padding:14px 30px; border-radius:16px; font-weight:bold; font-size:27px; text-align:center; max-width:92vw; box-shadow:0 8px 30px rgba(0,0,0,.3); }
+  #mgbanner{ position:absolute; top:42%; left:50%; transform:translate(-50%,-50%); background:rgba(20,150,70,.96); color:#fff; padding:18px 36px; border-radius:20px; font-weight:bold; font-size:30px; text-align:center; display:none; box-shadow:0 12px 44px rgba(0,0,0,.45); }
   #objective{ position:absolute; top:14px; left:50%; transform:translateX(-50%); background:rgba(224,150,60,.94);
     padding:9px 20px; border-radius:12px; font-weight:bold; font-size:15px; max-width:46vw; text-align:center; box-shadow:0 6px 20px rgba(0,0,0,.35); }
   #help{ position:absolute; inset:0; margin:auto; width:430px; max-width:92vw; height:max-content; max-height:88vh; overflow:auto;
@@ -108,6 +115,11 @@
   <p>🌱 На грядке: <b>E</b> — вскопать → посадить → собрать урожай. В лавке 🏪 — продать урожай за 🪙 и купить семена.</p>
   <p>🐺 В лесу бродят <b>волки</b> — они гонятся и воруют урожай. Прогони их <b>E</b> (Джесси лает) или убегай.</p>
   <button id="helpclose">Понятно, играть! ▶</button>
+</div>
+<div id="mgui">
+  <div id="mgbar"><button id="mgexit">← Выйти</button><div id="mgtitle"></div><div id="mginfo"></div></div>
+  <div id="mgq"></div>
+  <div id="mgbanner"></div>
 </div>
 <div id="overlay">
   <div id="ovbar"><button id="ovback">← Выйти в деревню</button></div>
