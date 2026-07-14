@@ -587,8 +587,8 @@ function drawMinimap(){
 // ==================== 3D МИНИ-ИГРЫ (в т.ч. математика) ====================
 let mgActive=false, mgIdx=0, mgWon=false, mgFail=0, mgWalk=0, mgFacing=0, mgVelY=0, mgOnGround=true;
 let mgScene=null, mgSun=null, mgLiza=null, mgDog=null, mgObjs=[], mgPads=[], mgState={};
-const MG_MAP=['collect','add','shoo','count','run','sub','throw','divide','add','change','collect','sub','shoo','count','run','divide','throw','add','change','run'];
-const MG_NAME={collect:'Собери ягоды',shoo:'Отгони птиц',run:'Убеги от волка',throw:'Закидай огурцами',add:'Реши пример',sub:'Реши пример',count:'Посчитай',divide:'Раздели поровну',change:'Найди сдачу'};
+const MG_MAP=['collect','add','shoo','count','run','compare','throw','series','add100','change','shoo','sub','shape','count','run','divide','throw','compare','series','shape'];
+const MG_NAME={collect:'Собери ягоды',shoo:'Отгони птиц',run:'Убеги от волка',throw:'Закидай огурцами',add:'Реши пример',sub:'Реши пример',count:'Посчитай',divide:'Раздели поровну',change:'Найди сдачу',add100:'Сложи до 100',compare:'Сравни числа',series:'Продолжи ряд',shape:'Найди фигуру'};
 const setMGQ=t=>{ const e=document.getElementById('mgq'); e.textContent=t; e.style.display='block'; };
 const setMGInfo=t=>{ document.getElementById('mginfo').textContent=t; };
 function ri(n){ return Math.floor(rng()*n); }
@@ -629,6 +629,25 @@ function buildMath(kind,lvl){ const g=kind==='change'?genChange(lvl):genMath(kin
   const ans=makeAnswers(g.ans), xs=[-14,0,14]; ans.forEach((v,i)=>makePad(xs[i],-20,v,v===g.ans)); mgState={kind:'math',ans:g.ans}; setMGInfo('Иди на верный ответ'); }
 function updMath(dt){ for(const p of mgPads){ if(Math.abs(mgLiza.position.x-p.x)<3.7 && Math.abs(mgLiza.position.z-p.z)<3.7){
   if(p.correct){ mgWin(); } else if(!p.cool){ p.cool=1; p.box.material.color.set(0xff4a4a); mgFail++; setMGInfo('Ой, не то! Попробуй ещё'); mgLiza.position.z+=7; setTimeout(()=>{ if(p.box)p.box.material.color.set(p._c); p.cool=0; },700); } break; } } }
+function buildAdd100(lvl){ let a=10+ri(80), b=10+ri(80); if(a+b>100) b=Math.max(1,100-a); setMGQ(`${a} + ${b} = ?`);
+  const ans=makeAnswers(a+b), xs=[-14,0,14]; ans.forEach((v,i)=>makePad(xs[i],-20,v,v===a+b)); mgState={kind:'math'}; setMGInfo('Иди на верный ответ'); }
+function buildCompare(lvl){ const cap=20+Math.min(80,lvl*5); let a=1+ri(cap), b=1+ri(cap); const cor=a>b?'>':(a<b?'<':'=');
+  setMGQ(`Сравни:  ${a}  ⬜  ${b}`); const xs=[-14,0,14]; ['>','<','='].forEach((s,i)=>makePad(xs[i],-20,s,s===cor)); mgState={kind:'math'}; setMGInfo('Какой знак поставить?'); }
+function buildSeries(lvl){ const step=[2,2,3,5,10,1][ri(6)], start=1+ri(6), seq=[]; for(let i=0;i<4;i++) seq.push(start+step*i); const next=start+step*4;
+  setMGQ(`Продолжи ряд:  ${seq.join(', ')}, ?`); const s=new Set([next,next+step,Math.max(0,next-step)]); let k=1; while(s.size<3) s.add(next+step+k++);
+  const arr=[...s]; for(let i=arr.length-1;i>0;i--){ const j=ri(i+1); [arr[i],arr[j]]=[arr[j],arr[i]]; } const xs=[-14,0,14];
+  arr.forEach((v,i)=>makePad(xs[i],-20,v,v===next)); mgState={kind:'math'}; setMGInfo('Какое число следующее?'); }
+function shapeMesh(name){ const cols={круг:0x4a86e0,квадрат:0xe04a4a,треугольник:0x4ab84a,прямоугольник:0xb06ad0}; const m=new THREE.MeshStandardMaterial({color:cols[name],roughness:0.5});
+  if(name==='круг') return new THREE.Mesh(new THREE.CylinderGeometry(2,2,0.7,26),m);
+  if(name==='квадрат') return new THREE.Mesh(new THREE.BoxGeometry(3.4,0.7,3.4),m);
+  if(name==='треугольник') return new THREE.Mesh(new THREE.CylinderGeometry(2.3,2.3,0.7,3),m);
+  return new THREE.Mesh(new THREE.BoxGeometry(4.6,0.7,2.4),m); }
+function makeShapePad(x,z,name,correct){ const g=new THREE.Group();
+  const b=new THREE.Mesh(new THREE.CylinderGeometry(4,4,1,20),new THREE.MeshStandardMaterial({color:0xeceff5,roughness:0.7})); b.position.y=0.5; b.castShadow=b.receiveShadow=true; g.add(b);
+  const sh=shapeMesh(name); sh.position.y=1.55; sh.castShadow=true; g.add(sh); g.position.set(x,0,z); mgScene.add(g); mgObjs.push(g); mgPads.push({box:b,value:name,correct,x,z,_c:0xeceff5,cool:0}); }
+function buildShapes(lvl){ const all=['круг','квадрат','треугольник','прямоугольник']; for(let i=all.length-1;i>0;i--){ const j=ri(i+1); [all[i],all[j]]=[all[j],all[i]]; }
+  const three=all.slice(0,3), target=three[ri(3)], em={круг:'🔵',квадрат:'🟥',треугольник:'🔺',прямоугольник:'🟪'};
+  setMGQ('Иди к фигуре:  '+target.toUpperCase()+'  '+em[target]); const xs=[-14,0,14]; three.forEach((nm,i)=>makeShapePad(xs[i],-20,nm,nm===target)); mgState={kind:'math'}; setMGInfo('Найди нужную фигуру'); }
 function buildCollect(lvl){ const n=5+Math.min(8,lvl); mgState={kind:'collect',goal:n,got:0,items:[]};
   for(let i=0;i<n;i++){ const x=(rng()*2-1)*40,z=(rng()*2-1)*40; const m=new THREE.Mesh(new THREE.IcosahedronGeometry(1.2,0),new THREE.MeshStandardMaterial({color:0x7a3ad0,roughness:0.5})); m.position.set(x,1.3,z); m.castShadow=true; mgScene.add(m); mgObjs.push(m); mgState.items.push({m,x,z,got:false}); }
   setMGQ('Собери все ягоды! 🫐'); setMGInfo('0/'+n); }
@@ -671,7 +690,8 @@ function updThrow(dt){ const s=mgState;
       if(d<2.6){ tg.hit=true; tg.g.visible=false; c.m.visible=false; c.done=true; s.got++; sfxBark(); setMGInfo(s.got+'/'+s.goal); if(s.got>=s.goal) mgWin(); } }
     else { c.done=true; c.m.visible=false; } } }
 const MG_BUILD={ collect:buildCollect, shoo:buildShoo, run:buildRun, throw:buildThrow,
-  add:l=>buildMath('add',l), sub:l=>buildMath('sub',l), count:l=>buildMath('count',l), divide:l=>buildMath('divide',l), change:l=>buildMath('change',l) };
+  add:l=>buildMath('add',l), sub:l=>buildMath('sub',l), count:l=>buildMath('count',l), divide:l=>buildMath('divide',l), change:l=>buildMath('change',l),
+  add100:l=>buildAdd100(l), compare:l=>buildCompare(l), series:l=>buildSeries(l), shape:l=>buildShapes(l) };
 const MG_UPD={ math:updMath, collect:updCollect, shoo:updShoo, run:updRun, throw:updThrow };
 function mgStart(idx){ mgIdx=idx; mgActive=true; mgWon=false; mgFail=0; mgWalk=0; mgFacing=0;
   initMGScene(); clearMG(); mgLiza.position.set(0,0,16); mgLiza.rotation.y=0; mgDog.position.set(-3,0,20);
