@@ -1,0 +1,13 @@
+{
+  "name": "Лиза 3D — Деревня",
+  "short_name": "Лиза 3D",
+  "description": "3D-приключение про Лизу и щенка Джесси в деревне",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#8fd0ff",
+  "theme_color": "#8fd0ff",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

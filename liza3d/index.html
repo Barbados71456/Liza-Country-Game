@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#8fd0ff">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon.svg">
+<title>Лиза 3D — Деревня</title>
+<style>
+  *{ margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ height:100%; overflow:hidden; background:#8fd0ff; font-family:'Trebuchet MS',sans-serif; color:#fff; user-select:none; touch-action:none; }
+  #c{ display:block; width:100vw; height:100vh; }
+  #ui{ position:fixed; inset:0; pointer-events:none; }
+  #hud{ position:absolute; top:14px; left:14px; background:rgba(10,6,20,.5); padding:8px 14px; border-radius:12px;
+    font-weight:bold; font-size:15px; display:flex; gap:14px; align-items:center; backdrop-filter:blur(4px); flex-wrap:wrap; max-width:60vw; }
+  #hud .c{ color:#ffd34d; } #hud .s{ color:#8fe08a; } #hud .h{ color:#ffcf6a; } #hud .l{ color:#8fd0ff; }
+  #snd{ position:absolute; top:14px; left:14px; margin-top:52px; background:rgba(10,6,20,.5); width:40px; height:40px; border-radius:10px;
+    display:flex; align-items:center; justify-content:center; font-size:18px; pointer-events:auto; cursor:pointer; }
+  #minimap{ position:absolute; top:14px; right:14px; width:190px; height:190px; border-radius:14px;
+    border:3px solid rgba(255,255,255,.5); box-shadow:0 6px 24px rgba(0,0,0,.4); background:#1a2a1a; }
+  #mmlabel{ position:absolute; top:206px; right:14px; width:190px; text-align:center; font-size:12px; opacity:.75; }
+  #prompt{ position:absolute; bottom:180px; left:50%; transform:translateX(-50%); background:rgba(10,6,20,.82);
+    padding:12px 22px; border-radius:14px; font-weight:bold; font-size:17px; display:none; text-align:center; box-shadow:0 8px 30px rgba(0,0,0,.4); }
+  #prompt small{ display:block; opacity:.85; font-size:13px; font-weight:normal; margin-top:2px; }
+  #joy{ position:absolute; left:26px; bottom:26px; width:140px; height:140px; border-radius:50%;
+    background:radial-gradient(circle,rgba(255,255,255,.14),rgba(255,255,255,.05)); border:2px solid rgba(255,255,255,.3); pointer-events:auto; touch-action:none; }
+  #knob{ position:absolute; left:50%; top:50%; width:60px; height:60px; margin:-30px 0 0 -30px; border-radius:50%;
+    background:radial-gradient(circle at 40% 35%,#fff,#c8c8d8); box-shadow:0 4px 12px rgba(0,0,0,.4); transition:transform .04s; }
+  .abtn{ position:absolute; right:26px; width:74px; height:74px; border-radius:50%; pointer-events:auto; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; font-size:30px; color:#fff; touch-action:none;
+    box-shadow:0 5px 0 rgba(0,0,0,.35),inset 0 2px 0 rgba(255,255,255,.3); }
+  .abtn:active{ transform:translateY(3px); box-shadow:0 2px 0 rgba(0,0,0,.35); }
+  #actE{ bottom:96px; background:linear-gradient(180deg,#8fd35a,#4f9a34); }
+  #actJump{ bottom:26px; right:110px; background:linear-gradient(180deg,#7ad0ff,#3a90d0); }
+  #hint{ position:absolute; bottom:6px; left:50%; transform:translateX(-50%); font-size:12px; opacity:.6; white-space:nowrap; }
+  #shop{ position:absolute; inset:0; margin:auto; width:340px; height:max-content; max-height:80vh; background:rgba(18,10,28,.96);
+    border:2px solid rgba(255,255,255,.2); border-radius:16px; padding:20px; display:none; pointer-events:auto; box-shadow:0 20px 60px rgba(0,0,0,.6); }
+  #shop h3{ text-align:center; margin-bottom:14px; font-size:22px; }
+  #shop button{ display:block; width:100%; margin:8px 0; padding:14px; border:none; border-radius:12px; font-weight:bold; font-size:15px; cursor:pointer;
+    background:linear-gradient(180deg,#5a8ad0,#3a5f9a); color:#fff; }
+  #shop #shopclose{ background:linear-gradient(180deg,#8a8a96,#5a5a66); }
+  #shopinfo{ text-align:center; margin:10px 0; font-size:14px; opacity:.9; min-height:20px; }
+  #overlay{ position:fixed; inset:0; background:#0e0818; display:none; z-index:50; }
+  #overlay iframe{ width:100%; height:100%; border:0; }
+  #ovbar{ position:absolute; top:10px; left:10px; z-index:51; }
+  #ovback{ background:rgba(10,6,20,.85); color:#fff; border:1px solid rgba(255,255,255,.2); padding:8px 16px; border-radius:10px; font-weight:bold; font-size:14px; cursor:pointer; }
+  #loading{ position:fixed; inset:0; background:#8fd0ff; display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:bold; color:#2a2a3a; z-index:80; }
+  #toast{ position:absolute; top:112px; left:50%; transform:translateX(-50%); background:rgba(20,140,60,.92); padding:10px 20px; border-radius:12px; font-weight:bold; font-size:16px; display:none; max-width:80vw; text-align:center; }
+  #objective{ position:absolute; top:14px; left:50%; transform:translateX(-50%); background:rgba(224,150,60,.94);
+    padding:9px 20px; border-radius:12px; font-weight:bold; font-size:15px; max-width:46vw; text-align:center; box-shadow:0 6px 20px rgba(0,0,0,.35); }
+  #help{ position:absolute; inset:0; margin:auto; width:430px; max-width:92vw; height:max-content; max-height:88vh; overflow:auto;
+    background:rgba(18,10,28,.97); border:2px solid rgba(255,255,255,.2); border-radius:18px; padding:24px; pointer-events:auto; box-shadow:0 24px 70px rgba(0,0,0,.6); z-index:40; }
+  #help h2{ text-align:center; margin-bottom:12px; color:#ffd34d; }
+  #help p{ margin:7px 0; font-size:15px; line-height:1.5; }
+  #help b{ color:#8fe08a; }
+  #help button{ display:block; width:100%; margin-top:16px; padding:14px; border:none; border-radius:12px; font-weight:bold; font-size:16px; cursor:pointer; background:linear-gradient(180deg,#8fd35a,#4f9a34); color:#fff; }
+</style>
+</head>
+<body>
+<div id="loading">Загрузка 3D-мира…</div>
+<canvas id="c"></canvas>
+<canvas id="minimap" width="190" height="190"></canvas>
+<div id="mmlabel">🗺️ Карта деревни</div>
+<div id="ui">
+  <div id="hud">
+    <span class="c">🪙 <b id="coins">0</b></span>
+    <span class="s">🌱 <b id="seeds">0</b></span>
+    <span class="h">🌾 <b id="crops">0</b></span>
+    <span class="i" title="предметы">🎁 <b id="items">0</b></span>
+    <span class="l">🏡 <b id="loc">0</b>/<span id="loctot">8</span></span>
+  </div>
+  <div id="snd">🔊</div>
+  <div id="objective">🎯 Задание…</div>
+  <div id="toast"></div>
+  <div id="prompt"></div>
+  <div id="joy"><div id="knob"></div></div>
+  <div id="actE" class="abtn">✋</div>
+  <div id="actJump" class="abtn">⤴</div>
+  <div id="hint">Стрелки / WASD или джойстик — ходьба · <b>E</b>/✋ — действие · <b>Пробел</b>/⤴ — прыжок</div>
+</div>
+<div id="shop">
+  <h3>🏪 Лавка тёти Гали</h3>
+  <button data-act="buySeeds">Купить семена — 5 🪙  (+3 🌱)</button>
+  <button data-act="sellCrops">Продать урожай — +4 🪙 / шт 🌾</button>
+  <div id="shopinfo"></div>
+  <button id="shopclose">Закрыть</button>
+</div>
+<div id="help" style="display:none">
+  <h2>🌳 Деревня Лизы и Джесси</h2>
+  <p>👧 Гуляй за <b>Лизу</b> с щенком-шпицем по деревне: <b>стрелки/WASD</b> или <b>джойстик</b> слева.</p>
+  <p>🎯 Иди на <b>жёлтый луч света</b> — там твоя следующая локация. Подойди и жми <b>E</b> (или ✋), чтобы войти в мини-игру.</p>
+  <p>🏆 Пройдёшь мини-игру — откроется <b>новый кусок карты</b> и активности: 🌱 огород, 🏪 лавка.</p>
+  <p>🌱 На грядке: <b>E</b> — вскопать → посадить → собрать урожай. В лавке 🏪 — продать урожай за 🪙 и купить семена.</p>
+  <p>🐺 В лесу бродят <b>волки</b> — они гонятся и воруют урожай. Прогони их <b>E</b> (Джесси лает) или убегай.</p>
+  <button id="helpclose">Понятно, играть! ▶</button>
+</div>
+<div id="overlay">
+  <div id="ovbar"><button id="ovback">← Выйти в деревню</button></div>
+  <iframe id="ovframe" title="мини-игра"></iframe>
+</div>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+<script type="module" src="./game3d.js"></script>
+</body>
+</html>
