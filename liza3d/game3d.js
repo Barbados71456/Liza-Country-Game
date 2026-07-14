@@ -235,6 +235,13 @@ for(let i=0;i<20;i++){ const [x,z]=HOUSE_XY[i]; house(x,z,HOUSE_COLORS[i%HOUSE_C
 // маяк-луч над текущей целью
 const beacon=new THREE.Mesh(new THREE.CylinderGeometry(1.6,2.4,50,16,1,true), new THREE.MeshBasicMaterial({color:0xffe27a,transparent:true,opacity:0.22,side:THREE.DoubleSide,depthWrite:false}));
 beacon.position.y=25; world.add(beacon);
+// стрелка-подсказка над Лизой — показывает, куда бежать (остриём вниз-вперёд)
+const guide=new THREE.Group(); const gmat=new THREE.MeshBasicMaterial({color:0xffd020});
+const gInner=new THREE.Group();
+const gShaft=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,2.2,8),gmat); gShaft.position.y=0.3; gInner.add(gShaft);
+const gTip=new THREE.Mesh(new THREE.ConeGeometry(0.95,1.8,10),gmat); gTip.position.y=2.0; gInner.add(gTip);
+gInner.rotation.x=Math.PI/2+0.55; guide.add(gInner);
+guide.visible=false; world.add(guide);
 
 // ---------- АКТИВНОСТИ ----------
 // огород: грядки (вскопать -> посадить -> вырасти -> собрать)
@@ -551,6 +558,8 @@ gardens.forEach(renderBed);
 
 // ---------- мини-карта ----------
 const mm=document.getElementById('minimap'), mctx=mm.getContext('2d'), MM=mm.width;
+let mmOpen=false; const _mml=document.getElementById('mmlabel'), _mmt=document.getElementById('mmtoggle');
+_mmt.addEventListener('click',()=>{ mmOpen=!mmOpen; mm.style.display=mmOpen?'block':'none'; _mml.style.display=mmOpen?'block':'none'; });
 function w2m(x,z){ return [ (x/ISLAND*0.5+0.5)*MM, (z/ISLAND*0.5+0.5)*MM ]; }
 function drawMinimap(){
   mctx.clearRect(0,0,MM,MM); mctx.fillStyle='#12200e'; mctx.fillRect(0,0,MM,MM);
@@ -713,8 +722,10 @@ function mgStep(dt){ mgMove(dt); if(!mgWon){ const u=MG_UPD[mgState.kind]; if(u)
 function mgJump(){ if(mgActive&&mgOnGround){ mgVelY=0.42; mgOnGround=false; } }
 function mgAction(){ if(mgActive&&mgState.kind==='throw') mgThrow(); }
 function mgWin(){ if(mgWon) return; mgWon=true; const b=document.getElementById('mgbanner'); b.textContent=mgFail>2?'✅ Готово!':'🎉 Молодец!'; b.style.display='block'; sfxCoin(); setTimeout(()=>returnFromMG(true),1600); }
-function showMGUI(){ document.getElementById('mgui').style.display='block'; ['hud','objective','minimap','mmlabel','snd'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display='none'; }); }
-function hideMGUI(){ document.getElementById('mgui').style.display='none'; document.getElementById('mgq').style.display='none'; document.getElementById('mgbanner').style.display='none'; ['hud','objective','minimap','mmlabel','snd'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display=''; }); }
+function showMGUI(){ document.getElementById('mgui').style.display='block'; ['hud','objective','minimap','mmlabel','mmtoggle','snd'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display='none'; }); }
+function hideMGUI(){ document.getElementById('mgui').style.display='none'; document.getElementById('mgq').style.display='none'; document.getElementById('mgbanner').style.display='none';
+  ['hud','objective','mmtoggle','snd'].forEach(id=>{ const e=document.getElementById(id); if(e) e.style.display=''; });
+  mm.style.display=mmOpen?'block':'none'; _mml.style.display=mmOpen?'block':'none'; }
 function returnFromMG(win){ mgActive=false; hideMGUI();
   if(win){ completed[mgIdx]=true; coins+=25; if(mgIdx+1>progress) progress=mgIdx+1; persist(); updHUD();
     let x=''; if(progress===GARDEN_UNLOCK) x=' 🌱 Открыт огород!'; if(progress===SHOP_UNLOCK) x=' 🏪 Открыта лавка!'; if(progress===ENEMY_UNLOCK) x=' 🐺 Волки в лесу!';
@@ -727,7 +738,7 @@ let _cw=0,_ch=0;
 function syncSize(){ const w=canvas.clientWidth||innerWidth||1280, h=canvas.clientHeight||innerHeight||720; if(w===_cw&&h===_ch) return; _cw=w;_ch=h; camera.aspect=w/h; camera.updateProjectionMatrix(); renderer.setSize(w,h,false); }
 function animate(){ requestAnimationFrame(animate); syncSize(); const dt=Math.min(clock.getDelta(),0.05);
   if(mgActive){ mgStep(dt); renderer.render(mgScene,camera); }
-  else { if(!shopOpen) step(dt); drawMinimap(); renderer.render(scene,camera); } }
+  else { if(!shopOpen) step(dt); if(mmOpen) drawMinimap(); renderer.render(scene,camera); } }
 
 function step(dt){
   const t=clock.elapsedTime;
@@ -813,9 +824,11 @@ function step(dt){
   // цель + маяк
   const frontier = houses.find(h=>h.idx===progress);
   if(frontier){ beacon.visible=true; beacon.position.set(frontier.x, frontier.gy+25, frontier.z); beacon.rotation.y=t*0.5;
-    const d=Math.round(Math.hypot(frontier.x-liza.position.x, frontier.z-liza.position.z));
-    objectiveEl.innerHTML=`🎯 Задание: домик №${frontier.idx+1} «${frontier.name}» — ${d>12?('иди на жёлтый луч ('+d+' м)'):'жми <b>E</b>, чтобы войти'}`;
-  } else { beacon.visible=false; objectiveEl.innerHTML='🎉 Все 20 локаций пройдены! Гуляй, собирай урожай, торгуй.'; }
+    const gdx=frontier.x-liza.position.x, gdz=frontier.z-liza.position.z, d=Math.round(Math.hypot(gdx,gdz));
+    // стрелка-подсказка над Лизой указывает на цель (прячется вблизи)
+    guide.visible=d>10; guide.position.set(liza.position.x, liza.position.y+8.5+Math.sin(t*3)*0.4, liza.position.z); guide.rotation.y=Math.atan2(gdx,gdz);
+    objectiveEl.innerHTML=`🎯 Задание: домик №${frontier.idx+1} «${frontier.name}» — ${d>12?('беги за жёлтой стрелкой ➡️ ('+d+' м)'):'жми <b>E</b>, чтобы войти'}`;
+  } else { beacon.visible=false; guide.visible=false; objectiveEl.innerHTML='🎉 Все 20 локаций пройдены! Гуляй, собирай урожай, торгуй.'; }
   // ближайшее взаимодействие
   nearThing=findNear();
   if(nearThing){ promptEl.style.display='block'; promptEl.innerHTML=promptText(nearThing); } else promptEl.style.display='none';
