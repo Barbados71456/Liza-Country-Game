@@ -7,24 +7,34 @@ import * as THREE from 'three';
 import { Reflector } from './vendor/Reflector.js';
 
 const canvas=document.getElementById('c');
-const renderer=new THREE.WebGLRenderer({canvas, antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+// --- профиль качества: мобильные устройства грузятся и рисуются легче ---
+const _forceLo = new URLSearchParams(location.search).has('lo');
+const isMobile = _forceLo || (matchMedia&&matchMedia('(pointer:coarse)').matches) || /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const Q = isMobile
+  ? { pr:1.3, shadow:1024, sradius:2.5, reflector:false, decorN:150, flower2N:110, grassN:1000, fenceStep:0.08, fogFar:300, aa:false }
+  : { pr:2,   shadow:2048, sradius:7,   reflector:true,  decorN:260, flower2N:220, grassN:2600, fenceStep:0.03, fogFar:420, aa:true };
+// --- прогресс загрузки (полоса + статус) ---
+const _lf=document.getElementById('lfill'), _lp=document.getElementById('lpct'), _ls=document.getElementById('lstat');
+function setLoad(p,t){ if(_lf)_lf.style.width=p+'%'; if(_lp)_lp.textContent=Math.round(p)+'%'; if(t&&_ls)_ls.textContent=t; }
+const load=(p,t)=>{ setLoad(p,t); return new Promise(r=>setTimeout(r,0)); };
+const renderer=new THREE.WebGLRenderer({canvas, antialias:Q.aa, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,Q.pr));
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.08;
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x9ad4f5);
-scene.fog=new THREE.Fog(0xa8dcf2, 160, 420);
+scene.fog=new THREE.Fog(0xa8dcf2, 140, Q.fogFar);
 
 const camera=new THREE.PerspectiveCamera(52, innerWidth/innerHeight, 0.1, 900);
 const camOffset=new THREE.Vector3(0,30,38);
 
 const hemi=new THREE.HemisphereLight(0xdcf0ff,0x6a8a4a,1.05); scene.add(hemi);
 const sun=new THREE.DirectionalLight(0xfff0d4,1.9); sun.castShadow=true;
-sun.shadow.mapSize.set(2048,2048); sun.shadow.camera.near=1; sun.shadow.camera.far=400;
+sun.shadow.mapSize.set(Q.shadow,Q.shadow); sun.shadow.camera.near=1; sun.shadow.camera.far=400;
 const SH=95; sun.shadow.camera.left=-SH; sun.shadow.camera.right=SH; sun.shadow.camera.top=SH; sun.shadow.camera.bottom=-SH;
-sun.shadow.bias=-0.0005; sun.shadow.radius=7; sun.shadow.blurSamples=16; scene.add(sun); scene.add(sun.target);
+sun.shadow.bias=-0.0005; sun.shadow.radius=Q.sradius; scene.add(sun); scene.add(sun.target);
 
 const rng=(s=>()=>(s=(s*1103515245+12345)&0x7fffffff)/0x7fffffff)(9876);
 function mat(c,o={}){ const {rough,metal,...rest}=o; return new THREE.MeshStandardMaterial({color:c,flatShading:true,roughness:rough??0.95,metalness:metal??0,...rest}); }
@@ -87,15 +97,20 @@ function pathStrip(x1,z1,x2,z2,w){ const dx=x2-x1,dz=z2-z1,len=Math.hypot(dx,dz)
 const plaza=new THREE.Mesh(new THREE.CircleGeometry(18,28),pathMat); plaza.rotateX(-Math.PI/2); plaza.position.y=0.28; plaza.receiveShadow=true; world.add(plaza);
 
 // ---------- озеро: НАСТОЯЩЕЕ отражение (Reflector) ----------
-const mirror=new Reflector(new THREE.CircleGeometry(46,48), { color:0x5a8ab0, textureWidth:1024, textureHeight:1024, clipBias:0.004 });
-mirror.rotateX(-Math.PI/2); mirror.position.set(-150,0.45,-120); world.add(mirror);
-// рябь-искажение отражения (патчим шейдер Reflector)
-mirror.material.uniforms.uTime={value:0};
-mirror.material.fragmentShader=mirror.material.fragmentShader
-  .replace('varying vec4 vUv;','varying vec4 vUv;\nuniform float uTime;')
-  .replace('vec4 base = texture2DProj( tDiffuse, vUv );',
-    'vec4 duv = vUv;\n\t\t\tduv.x += sin(vUv.y*30.0 + uTime*2.0)*0.009*vUv.w;\n\t\t\tduv.y += cos(vUv.x*26.0 + uTime*1.6)*0.009*vUv.w;\n\t\t\tvec4 base = texture2DProj( tDiffuse, duv );');
-mirror.material.needsUpdate=true;
+let mirror;
+if(Q.reflector){ // ПК: настоящее отражение с рябью
+  mirror=new Reflector(new THREE.CircleGeometry(46,48), { color:0x5a8ab0, textureWidth:1024, textureHeight:1024, clipBias:0.004 });
+  mirror.rotateX(-Math.PI/2); mirror.position.set(-150,0.45,-120); world.add(mirror);
+  mirror.material.uniforms.uTime={value:0};
+  mirror.material.fragmentShader=mirror.material.fragmentShader
+    .replace('varying vec4 vUv;','varying vec4 vUv;\nuniform float uTime;')
+    .replace('vec4 base = texture2DProj( tDiffuse, vUv );',
+      'vec4 duv = vUv;\n\t\t\tduv.x += sin(vUv.y*30.0 + uTime*2.0)*0.009*vUv.w;\n\t\t\tduv.y += cos(vUv.x*26.0 + uTime*1.6)*0.009*vUv.w;\n\t\t\tvec4 base = texture2DProj( tDiffuse, duv );');
+  mirror.material.needsUpdate=true;
+} else { // мобильные: дешёвая «отражающая» вода без второго прохода рендера
+  mirror=new THREE.Mesh(new THREE.CircleGeometry(46,40), new THREE.MeshStandardMaterial({color:0x3a86d6,roughness:0.08,metalness:0.9,envMap:envTex,envMapIntensity:1.0}));
+  mirror.rotateX(-Math.PI/2); mirror.position.set(-150,0.45,-120); world.add(mirror);
+}
 // лёгкая рябь поверх зеркала
 const rippleGeo=new THREE.CircleGeometry(46,40); rippleGeo.rotateX(-Math.PI/2);
 const ripple=new THREE.Mesh(rippleGeo, new THREE.MeshStandardMaterial({color:0x4a86c0,transparent:true,opacity:0.26,roughness:0.1,metalness:0.6,envMap:envTex}));
@@ -158,9 +173,11 @@ function blocked(x,z){
 function onPath(x,z){ if(Math.hypot(x,z)<19) return true;
   for(const [hx,hz] of HOUSE_XY) if(segDist(x,z,0,0,hx*0.9,hz*0.9)<2.6) return true;
   return false; }
-for(let i=0;i<260;i++){ const x=(rng()*2-1)*(ISLAND-14), z=(rng()*2-1)*(ISLAND-14); if(inLake(x,z)||blocked(x,z)) continue;
-  const r=rng(); if(r<0.5) tree(x,z,0.9+rng()*0.9); else if(r<0.68) rock(x,z,0.7+rng()*1.6); else flower(x,z); }
-for(let i=0;i<220;i++){ const x=(rng()*2-1)*(ISLAND-10), z=(rng()*2-1)*(ISLAND-10); if(inLake(x,z)||blocked(x,z)) continue; flower(x,z); }
+await load(30,'🌳 Сажаем деревья и цветы…');
+for(let i=0;i<Q.decorN;i++){ const x=(rng()*2-1)*(ISLAND-14), z=(rng()*2-1)*(ISLAND-14);
+  if(!(inLake(x,z)||blocked(x,z))){ const r=rng(); if(r<0.5) tree(x,z,0.9+rng()*0.9); else if(r<0.68) rock(x,z,0.7+rng()*1.6); else flower(x,z); }
+  if(i%50===49) await load(30+(i/Q.decorN)*14,'🌳 Сажаем деревья и цветы…'); }
+for(let i=0;i<Q.flower2N;i++){ const x=(rng()*2-1)*(ISLAND-10), z=(rng()*2-1)*(ISLAND-10); if(!(inLake(x,z)||blocked(x,z))) flower(x,z); }
 
 // ---------- трава (инстансы, покачивание в вершинном шейдере) ----------
 const grassUniforms={uTime:{value:0}};
@@ -173,7 +190,8 @@ const grassMat=new THREE.MeshStandardMaterial({color:0x62b23a,side:THREE.DoubleS
 grassMat.onBeforeCompile=sh=>{ sh.uniforms.uTime=grassUniforms.uTime;
   sh.vertexShader='uniform float uTime;\n'+sh.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\n float gph=instanceMatrix[3].x*0.5+instanceMatrix[3].z*0.5;\n float gy=transformed.y;\n transformed.x+=sin(uTime*1.6+gph)*0.22*gy;\n transformed.z+=cos(uTime*1.3+gph)*0.12*gy;'); };
-const GRASSN=2600, grass=new THREE.InstancedMesh(bladeGeo,grassMat,GRASSN); grass.receiveShadow=true;
+await load(46,'🌱 Стелем траву…');
+const GRASSN=Q.grassN, grass=new THREE.InstancedMesh(bladeGeo,grassMat,GRASSN); grass.receiveShadow=true;
 { const m=new THREE.Matrix4(), q=new THREE.Quaternion(), sc=new THREE.Vector3(), pos=new THREE.Vector3(); let n=0;
   for(let i=0;i<GRASSN*4 && n<GRASSN;i++){ const x=(rng()*2-1)*(ISLAND-16), z=(rng()*2-1)*(ISLAND-16); if(inLake(x,z)||blocked(x,z)) continue;
     q.setFromAxisAngle(new THREE.Vector3(0,1,0),rng()*6.28); const s=0.7+rng()*0.8; sc.set(s,0.8+rng()*0.8,s); pos.set(x,heightAt(x,z),z);
@@ -212,7 +230,8 @@ function house(x,z,color,idx){ const g=new THREE.Group(); const style=idx%5;
   const gy=heightAt(x,z); g.position.set(x,gy,z); world.add(g);
   houses.push({group:g,ring,bulb,x,z,gy,idx,name:LOC_NAMES[idx],color,topY}); }
 // 20 домиков — по заранее посчитанным позициям
-for(let i=0;i<20;i++){ const [x,z]=HOUSE_XY[i]; house(x,z,HOUSE_COLORS[i%HOUSE_COLORS.length],i); pathStrip(0,0,x*0.9,z*0.9,4.2); }
+await load(60,'🏡 Строим домики…');
+for(let i=0;i<20;i++){ const [x,z]=HOUSE_XY[i]; house(x,z,HOUSE_COLORS[i%HOUSE_COLORS.length],i); pathStrip(0,0,x*0.9,z*0.9,4.2); if(i%5===4) await load(60+(i/20)*14,'🏡 Строим домики…'); }
 // маяк-луч над текущей целью
 const beacon=new THREE.Mesh(new THREE.CylinderGeometry(1.6,2.4,50,16,1,true), new THREE.MeshBasicMaterial({color:0xffe27a,transparent:true,opacity:0.22,side:THREE.DoubleSide,depthWrite:false}));
 beacon.position.y=25; world.add(beacon);
@@ -266,7 +285,9 @@ const WOLF_POS=[[-95,-105],[-120,-80],[-80,-135],[-135,-120]];
 WOLF_POS.forEach(p=>makeWolf(p[0],p[1]));
 
 // заборчик по краю
-for(let a=0;a<Math.PI*2;a+=0.03){ const x=Math.cos(a)*(ISLAND-6), z=Math.sin(a)*(ISLAND-6); const p=box(0.6,3,0.6,0xcaa06a); p.position.set(x,heightAt(x,z)+1.5,z); world.add(p); }
+await load(78,'🚧 Ставим забор…');
+for(let a=0;a<Math.PI*2;a+=Q.fenceStep){ const x=Math.cos(a)*(ISLAND-6), z=Math.sin(a)*(ISLAND-6); const p=box(0.6,3,0.6,0xcaa06a); p.position.set(x,heightAt(x,z)+1.5,z); world.add(p); }
+await load(86,'🧑 Зовём Лизу, Джесси и жителей…');
 
 // ---------- персонаж Лиза ----------
 function makeGirl(){
@@ -616,8 +637,8 @@ function step(dt){
   smokeGeo.attributes.position.needsUpdate=true; smoke.material.opacity=0.28*(0.6+nightF*0.4);
   // фонарик-предмет (светит ночью)
   flashlight.position.set(liza.position.x,liza.position.y+5,liza.position.z); flashlight.intensity=items.has('Фонарик')?nightF*1.8:0;
-  // рябь отражения
-  mirror.material.uniforms.uTime.value=t;
+  // рябь отражения (только когда включён Reflector)
+  if(mirror.material.uniforms&&mirror.material.uniforms.uTime) mirror.material.uniforms.uTime.value=t;
   // погода: дождь
   weatherT-=dt; if(weatherT<=0){ weather=weather==='clear'?'rain':'clear'; weatherT=(weather==='rain'?35+rng()*25:80+rng()*80); toast(weather==='rain'?'🌧️ Начинается дождь…':'⛅ Дождь закончился'); }
   rainF+=((weather==='rain'?1:0)-rainF)*Math.min(1,dt*0.6); rain.visible=rainF>0.02;
@@ -687,7 +708,8 @@ function updateWolf(e,dt){
 
 renderer.setSize(innerWidth||1280,innerHeight||720,false);
 camera.position.set(liza.position.x,liza.position.y+camOffset.y,liza.position.z+camOffset.z);
-document.getElementById('loading').style.display='none';
+setLoad(100,'Готово!');
+{ const _le=document.getElementById('loading'); if(_le){ _le.style.opacity='0'; setTimeout(()=>{ _le.style.display='none'; },450); } }
 // подсказка при первом запуске
 if(!localStorage.getItem('liza3d_seen')){ const hp=document.getElementById('help'); hp.style.display='block';
   document.getElementById('helpclose').addEventListener('click',()=>{ hp.style.display='none'; localStorage.setItem('liza3d_seen','1'); initAudio(); }); }
